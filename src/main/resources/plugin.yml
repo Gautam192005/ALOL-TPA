@@ -1,0 +1,16 @@
+name: tpaplugin
+version: '${version}'
+
+main: me.lite.tpaplugin.tpaplugin
+api-version: '26.1.2'
+load: POSTWORLD
+commands:
+  tpa:
+    description: Request to teleport to another player.
+    usage: /tpa <player>
+  tpaccept:
+    description: Accept an incoming teleport request.
+    usage: /tpaccept
+  tpacancel:
+    description: Cancel or decline a teleport request.
+    usage: /tpacancel

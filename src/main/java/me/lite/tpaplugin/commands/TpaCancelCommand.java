@@ -1,0 +1,27 @@
+package me.lite.tpaplugin.commands;
+
+import me.lite.tpaplugin.TpaManager;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+public class TpaCancelCommand implements CommandExecutor {
+
+    private final TpaManager tpaManager;
+
+    public TpaCancelCommand(TpaManager tpaManager) {
+        this.tpaManager = tpaManager;
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (!(sender instanceof Player)) {
+            sender.sendMessage("Only players can use this command.");
+            return true;
+        }
+
+        tpaManager.cancelRequest((Player) sender);
+        return true;
+    }
+}
