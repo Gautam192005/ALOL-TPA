@@ -13,7 +13,7 @@ A Paper/Spigot Minecraft plugin that adds teleport request, home, and back funct
 ### Home System
 - **`/sethome`** - Save your current location as home
 - **`/home`** - Teleport to your saved home location
-- **`/back`** - Teleport to your last death location
+- **`/back`** - Teleport to your last death location(with Safe spot)
 
 ## Requirements
 
