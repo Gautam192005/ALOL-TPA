@@ -1,16 +1,31 @@
 name: tpaplugin
-version: '${version}'
-
+version: '1.0-SNAPSHOT'
 main: me.lite.tpaplugin.tpaplugin
-api-version: '26.1.2'
-load: POSTWORLD
+api-version: '1.20'
+author: Gautam
+
 commands:
+  # ── TPA ────────────────────────────────────────────
   tpa:
     description: Request to teleport to another player.
     usage: /tpa <player>
+  tpahere:
+    description: Request another player to teleport to you.
+    usage: /tpahere <player>
   tpaccept:
-    description: Accept an incoming teleport request.
+    description: Accept an incoming teleport request (works for both /tpa and /tpahere).
     usage: /tpaccept
   tpacancel:
     description: Cancel or decline a teleport request.
     usage: /tpacancel
+
+  # ── Home ───────────────────────────────────────────
+  sethome:
+    description: Save your current location as home.
+    usage: /sethome
+  home:
+    description: Teleport to your saved home.
+    usage: /home
+  back:
+    description: Teleport to your last death location.
+    usage: /back

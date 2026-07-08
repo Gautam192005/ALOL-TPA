@@ -41,7 +41,7 @@ public class TpaCommand implements CommandExecutor {
             return true;
         }
 
-        tpaManager.sendRequest(requester, target);
+        tpaManager.sendTpa(requester, target);
         return true;
     }
 }
