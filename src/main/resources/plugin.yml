@@ -1,7 +1,7 @@
 name: tpaplugin
 version: '1.0-SNAPSHOT'
 main: me.lite.tpaplugin.tpaplugin
-api-version: '1.20'
+api-version: '1.13'
 author: Gautam
 
 commands:

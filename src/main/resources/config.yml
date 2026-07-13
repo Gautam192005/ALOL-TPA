@@ -1,0 +1,32 @@
+# ════════════════════════════════════════════════════════
+#  tpaplugin config.yml
+#  Edit any value and run  /tpaplugin reload  to apply.
+# ════════════════════════════════════════════════════════
+
+# ── TPA / TPAHERE ────────────────────────────────────────
+tpa:
+  # Seconds a player has to accept or decline a request
+  # before it expires automatically.
+  request-timeout: 60
+
+# ── /back safety search ──────────────────────────────────
+back:
+  # Max radius (blocks) to search outward from the death
+  # location when looking for a safe landing spot.
+  search-radius: 64
+
+  # ── Nether-specific bounds ────────────────────────────
+  # getHighestBlockYAt() returns the bedrock ROOF in the
+  # Nether, so we never use it there. These values keep
+  # all teleports inside the playable Nether space.
+  nether-roof-y: 120   # hard ceiling — never teleport at or above this Y
+  nether-floor-y: 5    # hard floor   — never teleport at or below this Y
+  nether-y-scan: 20    # how many blocks up/down to scan per column in the Nether
+
+# ── Monster detection ─────────────────────────────────────
+monsters:
+  # Radius (in blocks) to scan for nearby hostile mobs.
+  radius: 5
+  # If this many (or more) monsters are found inside the
+  # radius, the location is considered too dangerous.
+  threshold: 3

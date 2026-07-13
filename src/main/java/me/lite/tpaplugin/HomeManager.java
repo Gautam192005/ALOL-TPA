@@ -13,39 +13,67 @@ import org.bukkit.entity.Player;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
  * Handles /sethome, /home, and /back data.
  *
- * /back safety logic:
- *  1. No death location saved          → tell player, do nothing.
- *  2. Death location is safe           → teleport there directly.
- *  3. Death location is dangerous      → search outward up to 15 blocks
- *                                        for the nearest safe spot near
- *                                        the death location, teleport there.
- *
- * "Dangerous" covers:
- *  • Suffocation  – solid block at feet or head
- *  • Fall death   – no solid ground directly below (air / void)
- *  • Lava         – lava at ground, feet, or head
- *  • Water        – water at feet or head (drowning)
- *  • Fire hazards – fire, soul fire, magma, cactus, etc.
- *  • Too many monsters – 3 or more hostile mobs within 5 blocks
+ * Version compatibility: 1.13+
+ *  • Materials added after 1.13 (SOUL_FIRE, POWDER_SNOW, etc.) are looked up
+ *    safely at class-load time — if they don't exist they're simply not added
+ *    to the set, so the plugin never crashes on older servers.
+ *  • world.getMinHeight() (added 1.17) is wrapped in a helper that returns 0
+ *    on 1.13–1.16 where the world always started at Y=0.
  */
 public class HomeManager {
 
-    private static final int  MONSTER_THRESHOLD = 3;   // mobs within 5 blocks = unsafe
-    private static final int  MONSTER_RADIUS    = 5;
-    private static final int  SEARCH_RADIUS     = 64;  // max blocks to search outward
+    // ── Version-safe material sets (built once at class load) ─────────
+    //
+    // Using a switch/case on Material enum constants that don't exist in
+    // the running server version causes a NoSuchFieldError at class-load
+    // time and crashes the plugin. Instead we build Sets here: if a
+    // Material.valueOf() call fails we simply skip it.
 
-    // Nether bedrock ceiling starts at Y=127. Anything at or above this is the Nether roof.
-    // getHighestBlockYAt() returns the roof in the Nether, so we must never use it there.
-    private static final int  NETHER_ROOF_Y     = 120; // safe upper bound — keep well below bedrock ceiling
-    private static final int  NETHER_FLOOR_Y    = 5;   // safe lower bound — above bedrock floor
-    private static final int  NETHER_Y_SCAN     = 20;  // wider vertical scan since there's no surface
+    private static final Set<Material> HAZARDOUS = EnumSet.noneOf(Material.class);
+    private static final Set<Material> WATER_LIKE = EnumSet.noneOf(Material.class);
+
+    static {
+        // Available in all 1.13+ versions
+        addSafe(HAZARDOUS, "LAVA");
+        addSafe(HAZARDOUS, "FIRE");
+        addSafe(HAZARDOUS, "MAGMA_BLOCK");
+        addSafe(HAZARDOUS, "CACTUS");
+        // Added in 1.14
+        addSafe(HAZARDOUS, "SWEET_BERRY_BUSH");
+        addSafe(HAZARDOUS, "WITHER_ROSE");
+        // Added in 1.16
+        addSafe(HAZARDOUS, "SOUL_FIRE");
+        // Added in 1.17
+        addSafe(HAZARDOUS, "POWDER_SNOW");
+
+        // Water / drowning blocks
+        addSafe(WATER_LIKE, "WATER");
+        addSafe(WATER_LIKE, "KELP");
+        addSafe(WATER_LIKE, "KELP_PLANT");
+        addSafe(WATER_LIKE, "SEAGRASS");
+        addSafe(WATER_LIKE, "TALL_SEAGRASS");
+    }
+
+    /** Adds a Material by name; silently skips if it doesn't exist in this version. */
+    private static void addSafe(Set<Material> set, String name) {
+        try {
+            set.add(Material.valueOf(name));
+        } catch (IllegalArgumentException ignored) {
+            // Material doesn't exist in this MC version — skip it
+        }
+    }
+
+    // All tunable values are read from config.yml at call-time so that
+    // /tpaplugin reload picks them up without restarting the server.
 
     private final tpaplugin plugin;
 
@@ -122,12 +150,25 @@ public class HomeManager {
 
     // ─────────────────────────── Safety checking ─────────────────────
 
+    // ── Config shortcuts ──────────────────────────────────────────────
+
+    private int cfg(String path, int def)  { return plugin.getConfig().getInt(path, def); }
+
+    private int monsterRadius()    { return cfg("monsters.radius",       5);   }
+    private int monsterThreshold() { return cfg("monsters.threshold",    3);   }
+    private int searchRadius()     { return cfg("back.search-radius",    15);  }
+    private int netherRoofY()      { return cfg("back.nether-roof-y",    120); }
+    private int netherFloorY()     { return cfg("back.nether-floor-y",   5);   }
+    private int netherYScan()      { return cfg("back.nether-y-scan",    20);  }
+
+    // ── Monster fetch ─────────────────────────────────────────────────
+
     /**
-     * Fetches all Monster entities within (SEARCH_RADIUS + MONSTER_RADIUS) of
+     * Fetches all Monster entities within (searchRadius + monsterRadius) of
      * the origin once, so the search loop can reuse the list cheaply.
      */
     private List<Entity> fetchMonsters(Location origin) {
-        double r = SEARCH_RADIUS + MONSTER_RADIUS;
+        double r = searchRadius() + monsterRadius();
         return origin.getWorld().getNearbyEntities(origin, r, r, r)
                 .stream()
                 .filter(e -> e instanceof Monster)
@@ -149,12 +190,12 @@ public class HomeManager {
         int y = loc.getBlockY();
         int z = loc.getBlockZ();
 
-        // Hard-reject the Nether roof — never teleport above Y=NETHER_ROOF_Y in the Nether
+        // Hard-reject the Nether roof — never teleport above netherRoofY() in the Nether
         if (world.getEnvironment() == World.Environment.NETHER
-                && (y >= NETHER_ROOF_Y || y < NETHER_FLOOR_Y)) return false;
+                && (y >= netherRoofY() || y < netherFloorY())) return false;
 
         // Bounds: need y-1 (ground), y (feet), y+1 (head)
-        if (y - 1 < world.getMinHeight() || y + 1 >= world.getMaxHeight()) return false;
+        if (y - 1 < worldMinHeight(world) || y + 1 >= world.getMaxHeight()) return false;
 
         Block ground = world.getBlockAt(x, y - 1, z);
         Block feet   = world.getBlockAt(x, y,     z);
@@ -175,11 +216,11 @@ public class HomeManager {
         if (isWater(head.getType()))               return false; // drowning
 
         // Monster density check (uses pre-fetched list for speed)
+        int mr = monsterRadius();
         long nearbyMonsters = monsters.stream()
-                .filter(e -> e.getLocation().distanceSquared(loc)
-                        <= (double) MONSTER_RADIUS * MONSTER_RADIUS)
+                .filter(e -> e.getLocation().distanceSquared(loc) <= (double) mr * mr)
                 .count();
-        if (nearbyMonsters >= MONSTER_THRESHOLD)   return false; // too many mobs
+        if (nearbyMonsters >= monsterThreshold())  return false; // too many mobs
 
         return true;
     }
@@ -207,14 +248,14 @@ public class HomeManager {
         float yaw   = origin.getYaw();
         float pitch = origin.getPitch();
 
-        // Y bounds that keep us inside this dimension
-        int minY      = nether ? NETHER_FLOOR_Y        : world.getMinHeight() + 1;
-        int maxY      = nether ? NETHER_ROOF_Y         : world.getMaxHeight() - 2;
-        int yScanRange = nether ? NETHER_Y_SCAN        : 5;
+        // Y bounds that keep us inside this dimension (all read from config)
+        int minY       = nether ? netherFloorY()  : worldMinHeight(world) + 1;
+        int maxY       = nether ? netherRoofY()   : world.getMaxHeight() - 2;
+        int yScanRange = nether ? netherYScan()   : 5;
 
         List<Entity> monsters = fetchMonsters(origin); // fetched once, reused for every candidate
 
-        for (int radius = 1; radius <= SEARCH_RADIUS; radius++) {
+        for (int radius = 1; radius <= searchRadius(); radius++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 for (int dz = -radius; dz <= radius; dz++) {
                     // Walk only the outermost ring of each radius
@@ -251,37 +292,22 @@ public class HomeManager {
 
     // ─────────────────────────── Block helpers ────────────────────────
 
-    /**
-     * Blocks that cause instant or rapid damage on contact.
-     * Lava handled separately because it can appear at ground level too.
-     */
-    private boolean isHazardous(Material mat) {
-        switch (mat) {
-            case LAVA:
-            case FIRE:
-            case SOUL_FIRE:
-            case MAGMA_BLOCK:
-            case CACTUS:
-            case SWEET_BERRY_BUSH:
-            case WITHER_ROSE:
-            case POWDER_SNOW:   // freezing damage
-                return true;
-            default:
-                return false;
-        }
-    }
+    private boolean isHazardous(Material mat) { return HAZARDOUS.contains(mat);  }
+    private boolean isWater(Material mat)     { return WATER_LIKE.contains(mat); }
 
-    /** Water-type blocks that risk drowning. */
-    private boolean isWater(Material mat) {
-        switch (mat) {
-            case WATER:
-            case KELP:
-            case KELP_PLANT:
-            case SEAGRASS:
-            case TALL_SEAGRASS:
-                return true;
-            default:
-                return false;
+    /**
+     * world.getMinHeight() was added in 1.17 and doesn't exist in the 1.13 API
+     * we compile against — so a direct call causes a compile error, not just a
+     * runtime error. Reflection lets us call it by name at runtime: on 1.17+ it
+     * returns the real min height (e.g. -64 for deep-cave worlds); on 1.13–1.16
+     * the method doesn't exist so we catch the exception and return 0, which was
+     * always the correct minimum before 1.17.
+     */
+    private static int worldMinHeight(World world) {
+        try {
+            return (int) world.getClass().getMethod("getMinHeight").invoke(world);
+        } catch (Exception e) {
+            return 0; // 1.13–1.16: world always starts at Y=0
         }
     }
 

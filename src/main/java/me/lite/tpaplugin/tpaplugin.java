@@ -10,6 +10,9 @@ public final class tpaplugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        // Copies config.yml from the jar to plugins/tpaplugin/ if it doesn't exist yet
+        saveDefaultConfig();
+
         // ── Managers ──────────────────────────────────────────────────
         tpaManager  = new TpaManager(this);
         homeManager = new HomeManager(this);
